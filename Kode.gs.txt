@@ -1,0 +1,102 @@
+function doGet() {
+  return HtmlService.createHtmlOutputFromFile('Index')
+    .setTitle('Sistem Penjualan Pulsa & Data')
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+}
+
+function getSaldoData() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheetSaldo = ss.getSheetByName('Saldo');
+  
+  if (!sheetSaldo) {
+    sheetSaldo = ss.insertSheet('Saldo');
+    sheetSaldo.appendRow(['Total Saldo (Rp)']);
+    sheetSaldo.appendRow([500000]); 
+    sheetSaldo.getRange("A1").setFontWeight("bold");
+  }
+  
+  return sheetSaldo.getRange("A2").getValue() || 0;
+}
+
+function simpanTransaksi(data) {
+  try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var sheetTrans = ss.getSheetByName('Transaksi');
+    var sheetSaldo = ss.getSheetByName('Saldo');
+    
+    // PEMBUATAN SHEET DENGAN POSISI KOLOM BARU
+    if (!sheetTrans) {
+      sheetTrans = ss.insertSheet('Transaksi');
+      
+      // Baris 1: Rumus Penjumlahan bergeser menyesuaikan kolom baru
+      // Col F: "TOTAL...", Col G: Nominal, Col H: Harga Toko, Col I: Harga Jual, Col J: Keuntungan
+      sheetTrans.appendRow(['', '', '', '', '', 'TOTAL KESELURUHAN :', '=SUM(G3:G)', '=SUM(H3:H)', '=SUM(I3:I)', '=SUM(J3:J)', '']);
+      sheetTrans.getRange("F1:J1").setFontWeight("bold").setBackground("#fff2cc"); 
+      
+      // Baris 2: Header Kolom (Token Listrik pindah ke setelah ID Pelanggan / HP)
+      sheetTrans.appendRow(['ID Transaksi', 'Waktu', 'Nama Pembeli', 'ID Pelanggan / HP', 'Token Listrik', 'Jenis Layanan', 'Nominal', 'Harga Toko', 'Harga Jual', 'Keuntungan', 'Status']);
+      sheetTrans.getRange("A2:K2").setFontWeight("bold").setBackground("#e0e0e0");
+      
+      sheetTrans.setFrozenRows(2);
+    }
+    
+    if (!sheetSaldo) {
+      sheetSaldo = ss.insertSheet('Saldo');
+      sheetSaldo.appendRow(['Total Saldo (Rp)']);
+      sheetSaldo.appendRow([500000]);
+      sheetSaldo.getRange("A1").setFontWeight("bold");
+    }
+    
+    var hargaToko = parseInt(data.hargaToko.replace(/\./g, '')) || 0;
+    var hargaJual = parseInt(data.harga.replace(/\./g, '')) || 0;
+    var angkaKeuntungan = parseInt(data.keuntungan.replace(/\./g, '')) || 0;
+    
+    var nominalBersih = data.nominal.replace(/\./g, '');
+    var nominalFix = (isNaN(nominalBersih) || nominalBersih === '') ? data.nominal : parseInt(nominalBersih);
+    
+    var saldoSekarang = sheetSaldo.getRange("A2").getValue();
+    
+    if (saldoSekarang < hargaToko) {
+      return { success: false, message: 'Transaksi gagal: Saldo Anda tidak mencukupi!' };
+    }
+    
+    var saldoBaru = saldoSekarang - hargaToko;
+    sheetSaldo.getRange("A2").setValue(saldoBaru);
+    
+    var timestamp = new Date();
+    var idTrans = "TRX-" + timestamp.getTime().toString().slice(-6); 
+    var waktuFormat = Utilities.formatDate(timestamp, "GMT+9", "dd/MM/yyyy HH:mm") + " WIT";
+    
+    // Simpan ke Spreadsheet dengan urutan yang sudah diperbarui
+    sheetTrans.appendRow([
+      idTrans,
+      waktuFormat,
+      data.namaPembeli,
+      "'" + data.noHp,
+      "'" + (data.tokenListrik || '-'), // Token Listrik pindah ke sini (Kolom E)
+      data.jenis,
+      nominalFix,         // Kolom G (Nominal)
+      hargaToko,          // Kolom H (Harga Toko)
+      hargaJual,          // Kolom I (Harga Jual)
+      angkaKeuntungan,    // Kolom J (Keuntungan)
+      'Sukses'
+    ]);
+    
+    return { 
+      success: true, 
+      message: 'Transaksi berhasil disimpan!',
+      sisaSaldo: saldoBaru,
+      struk: {
+        id: idTrans,
+        waktu: waktuFormat,
+        nama: data.namaPembeli,
+        noHp: data.noHp,
+        layanan: data.jenis + ' - ' + data.nominal,
+        tokenListrik: data.tokenListrik,
+        harga: hargaJual
+      }
+    };
+  } catch (error) {
+    return { success: false, message: 'Terjadi kesalahan sistem: ' + error.toString() };
+  }
+}
